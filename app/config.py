@@ -7,7 +7,7 @@ load_dotenv()
 
 DATA_DIR = Path(os.getenv("DATA_DIR", str(Path(__file__).resolve().parent.parent / "data")))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
-DB_PATH = DATA_DIR / "prunarr.db"
+DB_PATH = DATA_DIR / "unhoardarr.db"
 
 ENV_DEFAULTS = {
     "radarr_url": os.getenv("RADARR_URL", "").rstrip("/"),

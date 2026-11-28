@@ -1,8 +1,8 @@
-# Prunarr
+# Unhoardarr
 
 **Self-hosted `*arr` stack media triage & safe cleanup dashboard for Radarr, Sonarr, Plex, and Tautulli.**
 
-Prunarr helps you reclaim storage space on large media servers without blindly nuking content. It scans your Radarr and Sonarr libraries, enriches every title with Plex/Tautulli watch history, scores each movie and show on how safe it is to delete, and lets you filter, plan an exact GB target to free, and safely delete via the Radarr/Sonarr APIs.
+Unhoardarr helps you reclaim storage space on large media servers without blindly nuking content. It scans your Radarr and Sonarr libraries, enriches every title with Plex/Tautulli watch history, scores each movie and show on how safe it is to delete, and lets you filter, plan an exact GB target to free, and safely delete via the Radarr/Sonarr APIs.
 
 ---
 
@@ -29,8 +29,8 @@ Prunarr helps you reclaim storage space on large media servers without blindly n
 ## Quick Start (Docker Compose)
 
 ```bash
-git clone https://github.com/ddellaterza/prunarr.git
-cd prunarr
+git clone https://github.com/ddellaterza/unhoardarr.git
+cd unhoardarr
 cp .env.example .env
 # Edit .env with your Radarr, Sonarr, Tautulli, and/or Plex URLs and API keys
 docker compose up -d --build
@@ -42,14 +42,14 @@ Open `http://<your-host>:8484`, verify connections in **Settings**, and click **
 
 ```yaml
 services:
-  prunarr:
-    build: ./prunarr
-    container_name: prunarr
+  unhoardarr:
+    build: ./unhoardarr
+    container_name: unhoardarr
     restart: unless-stopped
     ports:
       - "8484:8484"
     volumes:
-      - /appdata/prunarr:/app/data
+      - /appdata/unhoardarr:/app/data
     environment:
       - DATA_DIR=/app/data
       - TZ=America/Denver
@@ -64,7 +64,7 @@ services:
       - DRY_RUN_DEFAULT=true
 ```
 
-> **Note:** Credentials can be supplied via environment variables or configured directly in the **Settings** tab (stored locally in SQLite under `/app/data/prunarr.db`).
+> **Note:** Credentials can be supplied via environment variables or configured directly in the **Settings** tab (stored locally in SQLite under `/app/data/unhoardarr.db`).
 
 ---
 

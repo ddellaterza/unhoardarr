@@ -1,4 +1,4 @@
-"""SQLite persistence layer for Prunarr."""
+"""SQLite persistence layer for Unhoardarr."""
 import json
 import sqlite3
 from contextlib import contextmanager

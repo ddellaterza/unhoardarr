@@ -1,4 +1,4 @@
-"""FastAPI application for Prunarr."""
+"""FastAPI application for Unhoardarr."""
 import csv
 import io
 import json
@@ -23,7 +23,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Prunarr", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Unhoardarr", version="1.0.0", lifespan=lifespan)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
@@ -425,7 +425,7 @@ async def api_queue_export(fmt: str = "csv"):
     return StreamingResponse(
         iter([buf.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=prunarr-queue.csv"},
+        headers={"Content-Disposition": "attachment; filename=unhoardarr-queue.csv"},
     )
 
 

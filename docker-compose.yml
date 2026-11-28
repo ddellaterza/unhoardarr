@@ -1,7 +1,7 @@
 services:
-  prunarr:
+  unhoardarr:
     build: .
-    container_name: prunarr
+    container_name: unhoardarr
     restart: unless-stopped
     ports:
       - "8484:8484"
