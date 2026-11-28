@@ -8,6 +8,19 @@ Unhoardarr helps you reclaim storage space on large media servers without blindl
 
 ---
 
+## Screenshots
+
+### Explore, Multi-Factor Filtering & Target-GB Goal Planner
+![Unhoardarr Explore & Triage](docs/screenshots/explore.png)
+
+### Transparent Prune Score Breakdown & Adjustable Weights
+![Unhoardarr Score Breakdown](docs/screenshots/breakdown.png)
+
+### Staging Queue & Safe Dry-Run Preview
+![Unhoardarr Staging Queue & Dry Run](docs/screenshots/queue.png)
+
+---
+
 ## Key Features
 
 - **Multi-Source Library Sync**
