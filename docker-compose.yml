@@ -1,0 +1,14 @@
+services:
+  prunarr:
+    build: .
+    container_name: prunarr
+    restart: unless-stopped
+    ports:
+      - "8484:8484"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+    environment:
+      - DATA_DIR=/app/data
+      - TZ=UTC

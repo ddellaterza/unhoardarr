@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prunarr — *arr Library Triage & Cleanup</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            bg: '#0b0f17',
+            card: '#121826',
+            card2: '#182134',
+            border: '#243047',
+            accent: '#6366f1',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { background: #0b0f17; color: #e2e8f0; font-family: Inter, system-ui, -apple-system, sans-serif; }
+    .score-high { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
+    .score-med  { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+    .score-low  { background: rgba(34, 197, 94, 0.14); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.30); }
+    .tab-active { border-bottom: 2px solid #6366f1; color: #fff; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0b0f17; }
+    ::-webkit-scrollbar-thumb { background: #26334d; border-radius: 4px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Header -->
+  <header class="border-b border-border bg-card/90 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-6">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-indigo-600/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400 font-bold">P</div>
+          <div>
+            <div class="font-semibold text-white leading-tight">Prunarr</div>
+            <div class="text-[11px] text-slate-400 leading-tight">Radarr · Sonarr · Plex · Tautulli</div>
+          </div>
+        </div>
+        <nav class="flex items-center gap-1 text-sm">
+          <button onclick="switchTab('explore')" id="tab-explore" class="px-3 py-4 text-slate-300 hover:text-white tab-active">Explore & Triage</button>
+          <button onclick="switchTab('queue')" id="tab-queue" class="px-3 py-4 text-slate-400 hover:text-white flex items-center gap-1.5">
+            Staging Queue <span id="badge-queue" class="px-1.5 py-0.5 text-xs rounded-full bg-indigo-600/30 text-indigo-300">0</span>
+          </button>
+          <button onclick="switchTab('audit')" id="tab-audit" class="px-3 py-4 text-slate-400 hover:text-white">Audit Log</button>
+          <button onclick="switchTab('settings')" id="tab-settings" class="px-3 py-4 text-slate-400 hover:text-white">Settings</button>
+        </nav>
+      </div>
+      <div class="flex items-center gap-3">
+        <span id="sync-status" class="text-xs text-slate-400 hidden sm:inline"></span>
+        <button onclick="triggerSync()" id="btn-sync" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 transition">
+          <span id="sync-spinner" class="hidden animate-spin">⟳</span>
+          <span>Sync Library</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-5 flex-1 space-y-4">
+
+    <!-- Watch source notice if Plex/Tautulli not configured yet -->
+    <div id="watch-banner" class="hidden rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200 flex items-center justify-between gap-4">
+      <span>Watch history (Plex / Tautulli) is not connected yet — Prune Scores are currently weighted by Obscurity, Rating, Age, and Size. Add Plex or Tautulli in <b>Settings</b> to include watch counts & last-watched dates.</span>
+      <button onclick="switchTab('settings')" class="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 whitespace-nowrap">Configure →</button>
+    </div>
+
+    <!-- KPI Row -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="bg-card border border-border rounded-xl p-3.5">
+        <div class="text-xs text-slate-400">Total Library</div>
+        <div id="kpi-total" class="text-xl font-semibold text-white mt-0.5">—</div>
+        <div id="kpi-total-sub" class="text-xs text-slate-400 mt-0.5">—</div>
+      </div>
+      <div class="bg-card border border-border rounded-xl p-3.5">
+        <div class="text-xs text-slate-400">Matching Current Filters</div>
+        <div id="kpi-filtered" class="text-xl font-semibold text-white mt-0.5">—</div>
+        <div id="kpi-filtered-sub" class="text-xs text-slate-400 mt-0.5">—</div>
+      </div>
+      <div class="bg-card border border-border rounded-xl p-3.5">
+        <div class="text-xs text-slate-400">Staged for Deletion</div>
+        <div id="kpi-queue" class="text-xl font-semibold text-indigo-400 mt-0.5">—</div>
+        <div id="kpi-queue-sub" class="text-xs text-slate-400 mt-0.5">—</div>
+      </div>
+      <div class="bg-card border border-border rounded-xl p-3.5">
+        <div class="text-xs text-slate-400">Protected / Watch Source</div>
+        <div id="kpi-prot" class="text-xl font-semibold text-emerald-400 mt-0.5">—</div>
+        <div id="kpi-prot-sub" class="text-xs text-slate-400 mt-0.5">—</div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB: EXPLORE ==================== -->
+    <section id="view-explore" class="space-y-4">
+
+      <!-- Goal Planner Bar -->
+      <div class="bg-gradient-to-r from-indigo-950/70 via-card to-card border border-indigo-500/30 rounded-xl p-4 flex flex-wrap items-end gap-3 justify-between">
+        <div class="flex flex-wrap items-end gap-3">
+          <div>
+            <div class="text-xs font-medium text-indigo-300 mb-1">Target-GB Goal Planner</div>
+            <div class="flex items-center gap-2">
+              <input id="plan-gb" type="number" min="1" step="50" value="2000" class="w-28 bg-bg border border-border rounded-lg px-2.5 py-1.5 text-sm text-white focus:border-indigo-500 outline-none" />
+              <span class="text-xs text-slate-400">GB to free</span>
+            </div>
+          </div>
+          <div>
+            <div class="text-xs text-slate-400 mb-1">Selection Strategy</div>
+            <select id="plan-strategy" class="bg-bg border border-border rounded-lg px-2.5 py-1.5 text-sm text-white outline-none">
+              <option value="score">Safest Prune Score First</option>
+              <option value="balanced">Balanced (Score × Size)</option>
+              <option value="size">Largest Files First</option>
+            </select>
+          </div>
+          <button onclick="runGoalPlan(false)" class="px-3.5 py-1.5 rounded-lg bg-card2 hover:bg-slate-700 border border-border text-sm text-white">Preview Plan</button>
+          <button onclick="runGoalPlan(true)" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm text-white font-medium">Stage to Hit Target</button>
+        </div>
+        <div id="plan-result" class="text-xs text-slate-300"></div>
+      </div>
+
+      <!-- Filters & Scoring Panel -->
+      <div class="bg-card border border-border rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <input id="f-search" type="text" placeholder="Search title, genre, tag, path..." oninput="debouncedLoad()" class="flex-1 min-w-[200px] bg-bg border border-border rounded-lg px-3 py-1.5 text-sm text-white outline-none focus:border-indigo-500" />
+          <select id="f-type" onchange="loadMedia(1)" class="bg-bg border border-border rounded-lg px-2.5 py-1.5 text-sm text-white">
+            <option value="all">All Media</option>
+            <option value="movie">Movies Only</option>
+            <option value="series">TV Shows Only</option>
+          </select>
+          <select id="f-watch" onchange="loadMedia(1)" class="bg-bg border border-border rounded-lg px-2.5 py-1.5 text-sm text-white">
+            <option value="all">Watch: Any</option>
+            <option value="never">Never Watched</option>
+            <option value="stale_365">Unwatched &gt; 1 yr</option>
+            <option value="stale_180">Unwatched &gt; 6 mo</option>
+            <option value="watched">Watched Only</option>
+          </select>
+
+          <!-- Multi-select Quality -->
+          <div class="relative" data-ms="res">
+            <button type="button" onclick="toggleMs('res')" id="ms-btn-res" class="bg-bg border border-border hover:border-slate-500 rounded-lg px-2.5 py-1.5 text-sm text-white flex items-center gap-1.5">
+              <span>Quality: Any</span><span class="text-slate-400 text-xs">▾</span>
+            </button>
+            <div id="ms-pop-res" class="hidden absolute right-0 sm:left-0 mt-1.5 w-60 bg-card border border-border rounded-xl shadow-2xl p-2.5 z-40 space-y-2 text-xs">
+              <div class="flex items-center justify-between gap-1">
+                <div class="inline-flex rounded-lg bg-bg p-0.5 border border-border">
+                  <button type="button" onclick="setMsMode('res','exclude')" id="ms-mode-res-exclude" class="px-2 py-0.5 rounded-md bg-amber-600/30 text-amber-200 font-medium">Exclude</button>
+                  <button type="button" onclick="setMsMode('res','include')" id="ms-mode-res-include" class="px-2 py-0.5 rounded-md text-slate-400">Include</button>
+                </div>
+                <button type="button" onclick="clearMs('res')" class="text-slate-400 hover:text-white">Clear</button>
+              </div>
+              <div id="ms-list-res" class="max-h-52 overflow-y-auto space-y-1"></div>
+            </div>
+          </div>
+
+          <!-- Multi-select Genres -->
+          <div class="relative" data-ms="genre">
+            <button type="button" onclick="toggleMs('genre')" id="ms-btn-genre" class="bg-bg border border-border hover:border-slate-500 rounded-lg px-2.5 py-1.5 text-sm text-white flex items-center gap-1.5">
+              <span>Genres: Any</span><span class="text-slate-400 text-xs">▾</span>
+            </button>
+            <div id="ms-pop-genre" class="hidden absolute right-0 sm:left-0 mt-1.5 w-64 bg-card border border-border rounded-xl shadow-2xl p-2.5 z-40 space-y-2 text-xs">
+              <div class="flex items-center justify-between gap-1">
+                <div class="inline-flex rounded-lg bg-bg p-0.5 border border-border">
+                  <button type="button" onclick="setMsMode('genre','exclude')" id="ms-mode-genre-exclude" class="px-2 py-0.5 rounded-md bg-amber-600/30 text-amber-200 font-medium">Exclude</button>
+                  <button type="button" onclick="setMsMode('genre','include')" id="ms-mode-genre-include" class="px-2 py-0.5 rounded-md text-slate-400">Include</button>
+                </div>
+                <button type="button" onclick="clearMs('genre')" class="text-slate-400 hover:text-white">Clear</button>
+              </div>
+              <input type="text" placeholder="Filter genres..." oninput="renderMsList('genre', this.value)" class="w-full bg-bg border border-border rounded-lg px-2 py-1 text-white outline-none" />
+              <div id="ms-list-genre" class="max-h-56 overflow-y-auto space-y-1"></div>
+            </div>
+          </div>
+
+          <!-- Multi-select Tags -->
+          <div class="relative" data-ms="tag">
+            <button type="button" onclick="toggleMs('tag')" id="ms-btn-tag" class="bg-bg border border-border hover:border-slate-500 rounded-lg px-2.5 py-1.5 text-sm text-white flex items-center gap-1.5">
+              <span>Tags: Any</span><span class="text-slate-400 text-xs">▾</span>
+            </button>
+            <div id="ms-pop-tag" class="hidden absolute right-0 sm:left-0 mt-1.5 w-64 bg-card border border-border rounded-xl shadow-2xl p-2.5 z-40 space-y-2 text-xs">
+              <div class="flex items-center justify-between gap-1">
+                <div class="inline-flex rounded-lg bg-bg p-0.5 border border-border">
+                  <button type="button" onclick="setMsMode('tag','exclude')" id="ms-mode-tag-exclude" class="px-2 py-0.5 rounded-md bg-amber-600/30 text-amber-200 font-medium">Exclude</button>
+                  <button type="button" onclick="setMsMode('tag','include')" id="ms-mode-tag-include" class="px-2 py-0.5 rounded-md text-slate-400">Include</button>
+                </div>
+                <button type="button" onclick="clearMs('tag')" class="text-slate-400 hover:text-white">Clear</button>
+              </div>
+              <input type="text" placeholder="Filter tags..." oninput="renderMsList('tag', this.value)" class="w-full bg-bg border border-border rounded-lg px-2 py-1 text-white outline-none" />
+              <div id="ms-list-tag" class="max-h-56 overflow-y-auto space-y-1"></div>
+            </div>
+          </div>
+
+          <button onclick="toggleWeights()" class="px-3 py-1.5 rounded-lg bg-card2 hover:bg-slate-700 border border-border text-xs text-slate-200">⚙ Score Weights</button>
+          <button onclick="resetFilters()" class="px-2.5 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white">Reset</button>
+        </div>
+
+        <!-- Numeric threshold row -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+          <label class="block">
+            <span class="text-slate-400">Min Size (GB)</span>
+            <input id="f-min-size" type="number" min="0" step="1" placeholder="e.g. 5" oninput="debouncedLoad()" class="mt-1 w-full bg-bg border border-border rounded-lg px-2.5 py-1 text-white" />
+          </label>
+          <label class="block">
+            <span class="text-slate-400">Max IMDb Rating</span>
+            <input id="f-max-rating" type="number" min="0" max="10" step="0.1" placeholder="e.g. 6.5" oninput="debouncedLoad()" class="mt-1 w-full bg-bg border border-border rounded-lg px-2.5 py-1 text-white" />
+          </label>
+          <label class="block">
+            <span class="text-slate-400">Max Votes (Obscurity)</span>
+            <input id="f-max-votes" type="number" min="0" step="1000" placeholder="e.g. 15000" oninput="debouncedLoad()" class="mt-1 w-full bg-bg border border-border rounded-lg px-2.5 py-1 text-white" />
+          </label>
+          <label class="block">
+            <span class="text-slate-400">Min Age in Lib (days)</span>
+            <input id="f-min-days" type="number" min="0" step="30" placeholder="e.g. 365" oninput="debouncedLoad()" class="mt-1 w-full bg-bg border border-border rounded-lg px-2.5 py-1 text-white" />
+          </label>
+          <label class="block">
+            <span class="text-slate-400">Max Release Year</span>
+            <input id="f-max-year" type="number" min="1900" max="2030" step="1" placeholder="e.g. 2020" oninput="debouncedLoad()" class="mt-1 w-full bg-bg border border-border rounded-lg px-2.5 py-1 text-white" />
+          </label>
+          <label class="flex items-end gap-2 pb-1.5 cursor-pointer select-none">
+            <input id="f-hide-prot" type="checkbox" checked onchange="loadMedia(1)" class="rounded accent-indigo-500" />
+            <span class="text-slate-300">Hide Protected</span>
+          </label>
+        </div>
+
+        <!-- Collapsible Score Weights Drawer -->
+        <div id="weights-drawer" class="hidden pt-3 border-t border-border space-y-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs text-slate-400">Presets:</span>
+            <div id="preset-buttons" class="flex flex-wrap gap-1.5"></div>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+            <label>Watch History (<span id="wv-watch">35</span>)<input id="w-watch" type="range" min="0" max="100" value="35" oninput="onWeightChange()" class="w-full accent-indigo-500" /></label>
+            <label>Obscurity / Votes (<span id="wv-obscurity">25</span>)<input id="w-obscurity" type="range" min="0" max="100" value="25" oninput="onWeightChange()" class="w-full accent-indigo-500" /></label>
+            <label>Low Rating (<span id="wv-rating">20</span>)<input id="w-rating" type="range" min="0" max="100" value="20" oninput="onWeightChange()" class="w-full accent-indigo-500" /></label>
+            <label>Age in Library (<span id="wv-age">10</span>)<input id="w-age" type="range" min="0" max="100" value="10" oninput="onWeightChange()" class="w-full accent-indigo-500" /></label>
+            <label>File Size (<span id="wv-size">10</span>)<input id="w-size" type="range" min="0" max="100" value="10" oninput="onWeightChange()" class="w-full accent-indigo-500" /></label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bulk Selection Bar -->
+      <div id="bulk-bar" class="hidden bg-indigo-950/60 border border-indigo-500/40 rounded-xl px-4 py-2.5 flex items-center justify-between text-xs">
+        <div><span id="bulk-count" class="font-semibold text-white">0</span> selected on this page (<span id="bulk-gb">0</span> GB)</div>
+        <div class="flex items-center gap-2">
+          <button onclick="stageSelected()" class="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium">+ Add Selected to Queue</button>
+          <button onclick="clearSelection()" class="px-2.5 py-1 rounded-lg bg-card2 text-slate-300">Clear</button>
+        </div>
+      </div>
+
+      <!-- Media Table -->
+      <div class="bg-card border border-border rounded-xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-card2/80 text-slate-400 border-b border-border select-none">
+              <tr>
+                <th class="p-3 w-8"><input type="checkbox" id="chk-all" onchange="toggleSelectAll(this.checked)" class="accent-indigo-500" /></th>
+                <th class="p-3 cursor-pointer hover:text-white" onclick="setSort('title')">Title</th>
+                <th class="p-3 cursor-pointer hover:text-white text-right" onclick="setSort('size_bytes')">Size</th>
+                <th class="p-3">Quality</th>
+                <th class="p-3 cursor-pointer hover:text-white text-right" onclick="setSort('imdb_rating')">Rating</th>
+                <th class="p-3 cursor-pointer hover:text-white text-right" onclick="setSort('imdb_votes')">Votes</th>
+                <th class="p-3 cursor-pointer hover:text-white text-right" onclick="setSort('days_in_library')">In Library</th>
+                <th class="p-3 cursor-pointer hover:text-white text-right" onclick="setSort('play_count')">Plays</th>
+                <th class="p-3 cursor-pointer hover:text-white text-right" onclick="setSort('prune_score')">Prune Score ↓</th>
+                <th class="p-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="media-tbody" class="divide-y divide-border/60"></tbody>
+          </table>
+        </div>
+        <div class="px-4 py-3 border-t border-border flex items-center justify-between text-xs text-slate-400">
+          <div id="page-info">—</div>
+          <div class="flex items-center gap-2">
+            <button onclick="loadMedia(state.page - 1)" id="btn-prev" class="px-2.5 py-1 rounded bg-card2 hover:bg-slate-700 text-slate-200 disabled:opacity-40">← Prev</button>
+            <button onclick="loadMedia(state.page + 1)" id="btn-next" class="px-2.5 py-1 rounded bg-card2 hover:bg-slate-700 text-slate-200 disabled:opacity-40">Next →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB: QUEUE ==================== -->
+    <section id="view-queue" class="hidden space-y-4">
+      <div class="bg-card border border-border rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 class="text-base font-semibold text-white">Deletion Staging Queue</h2>
+          <p id="queue-summary" class="text-xs text-slate-400 mt-0.5">0 items staged</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-xs">
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input id="q-dry-run" type="checkbox" checked onchange="syncExecBtnLabel()" class="accent-indigo-500" />
+            <span class="text-emerald-300 font-medium">Dry Run (safe preview)</span>
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input id="q-delete-files" type="checkbox" checked class="accent-indigo-500" />
+            <span>Delete Files</span>
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input id="q-exclusion" type="checkbox" checked class="accent-indigo-500" />
+            <span>Add Import Exclusion</span>
+          </label>
+          <a href="/api/queue/export?fmt=csv" class="px-3 py-1.5 rounded-lg bg-card2 hover:bg-slate-700 border border-border text-slate-200">Export CSV</a>
+          <button onclick="clearQueue()" class="px-3 py-1.5 rounded-lg bg-card2 hover:bg-slate-700 text-slate-300">Clear Queue</button>
+          <button id="btn-exec" onclick="executeQueue()" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Run Dry Run</button>
+        </div>
+      </div>
+
+      <div id="exec-output" class="hidden bg-card border border-border rounded-xl p-4 text-xs space-y-2"></div>
+
+      <div class="bg-card border border-border rounded-xl overflow-hidden">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-card2/80 text-slate-400 border-b border-border">
+            <tr>
+              <th class="p-3">Title</th>
+              <th class="p-3 text-right">Size</th>
+              <th class="p-3">Quality</th>
+              <th class="p-3 text-right">Rating / Votes</th>
+              <th class="p-3 text-right">Plays</th>
+              <th class="p-3">Note</th>
+              <th class="p-3 text-right">Remove</th>
+            </tr>
+          </thead>
+          <tbody id="queue-tbody" class="divide-y divide-border/60"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== TAB: AUDIT ==================== -->
+    <section id="view-audit" class="hidden space-y-4">
+      <div class="bg-card border border-border rounded-xl overflow-hidden">
+        <div class="p-4 border-b border-border flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-semibold text-white">Deletion & Dry-Run Audit Log</h2>
+            <p class="text-xs text-slate-400">Permanent record of deleted titles (with IMDb/TMDB IDs for re-ripping later).</p>
+          </div>
+          <button onclick="loadAudit()" class="px-3 py-1.5 rounded-lg bg-card2 text-xs text-slate-200">Refresh</button>
+        </div>
+        <table class="w-full text-left text-xs">
+          <thead class="bg-card2/80 text-slate-400 border-b border-border">
+            <tr>
+              <th class="p-3">Time (UTC)</th>
+              <th class="p-3">Action</th>
+              <th class="p-3">Title</th>
+              <th class="p-3 text-right">Size</th>
+              <th class="p-3">IDs</th>
+              <th class="p-3">Detail</th>
+            </tr>
+          </thead>
+          <tbody id="audit-tbody" class="divide-y divide-border/60"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== TAB: SETTINGS ==================== -->
+    <section id="view-settings" class="hidden max-w-3xl space-y-4">
+      <div class="bg-card border border-border rounded-xl p-5 space-y-5">
+        <div>
+          <h2 class="text-base font-semibold text-white">Service Connections</h2>
+          <p class="text-xs text-slate-400 mt-0.5">Leave API key fields blank to keep existing saved keys. Keys are stored locally in SQLite or `.env`.</p>
+        </div>
+
+        <div class="space-y-4 text-xs" id="settings-form">
+          <!-- Radarr -->
+          <div class="p-3.5 rounded-lg bg-bg border border-border space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-white">Radarr (Movies)</span>
+              <span id="st-radarr" class="text-slate-400"></span>
+            </div>
+            <div class="grid sm:grid-cols-2 gap-2">
+              <input id="s-radarr-url" placeholder="http://radarr:7878" class="bg-card border border-border rounded-lg px-3 py-1.5 text-white" />
+              <input id="s-radarr-key" type="password" placeholder="API Key (leave blank to keep)" class="bg-card border border-border rounded-lg px-3 py-1.5 text-white" />
+            </div>
+            <button onclick="testSvc('radarr')" class="px-2.5 py-1 rounded bg-card2 hover:bg-slate-700 text-slate-200">Test Radarr</button>
+          </div>
+
+          <!-- Sonarr -->
+          <div class="p-3.5 rounded-lg bg-bg border border-border space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-white">Sonarr (TV Shows)</span>
+              <span id="st-sonarr" class="text-slate-400"></span>
+            </div>
+            <div class="grid sm:grid-cols-2 gap-2">
+              <input id="s-sonarr-url" placeholder="http://sonarr:8989" class="bg-card border border-border rounded-lg px-3 py-1.5 text-white" />
+              <input id="s-sonarr-key" type="password" placeholder="API Key (leave blank to keep)" class="bg-card border border-border rounded-lg px-3 py-1.5 text-white" />
+            </div>
+            <button onclick="testSvc('sonarr')" class="px-2.5 py-1 rounded bg-card2 hover:bg-slate-700 text-slate-200">Test Sonarr</button>
+          </div>
+
+          <!-- Tautulli -->
+          <div class="p-3.5 rounded-lg bg-bg border border-border space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-white">Tautulli (Multi-User Watch History)</span>
+              <span id="st-tautulli" class="text-slate-400"></span>
+            </div>
+            <div class="grid sm:grid-cols-2 gap-2">
+              <input id="s-tautulli-url" placeholder="http://tautulli:8181" class="bg-card border border-border rounded-lg px-3 py-1.5 text-white" />
+              <input id="s-tautulli-key" type="password" placeholder="API Key (leave blank to keep)" class="bg-card border border-border rounded-lg px-3 py-1.5 text-white" />
+            </div>
+            <button onclick="testSvc('tautulli')" class="px-2.5 py-1 rounded bg-card2 hover:bg-slate-700 text-slate-200">Test Tautulli</button>
+          </div>
+
+          <!-- Plex -->
+          <div class="p-3.5 rounded-lg bg-bg border border-border space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-white">Plex (Watch Counts & GUID Matching)</span>
+              <span id="st-plex" class="text-slate-400"></span>
+            </div>
+            <div class="grid sm:grid-cols-2 gap-2">
+              <input id="s-plex-url" placeholder="http://plex:32400" class="bg-card border border-border rounded-lg px-3 py-1.5 text-white" />
+              <input id="s-plex-key" type="password" placeholder="X-Plex-Token (leave blank to keep)" class="bg-card border border-border rounded-lg px-3 py-1.5 text-white" />
+            </div>
+            <button onclick="testSvc('plex')" class="px-2.5 py-1 rounded bg-card2 hover:bg-slate-700 text-slate-200">Test Plex</button>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <button onclick="saveSettings()" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium">Save Settings</button>
+          <span id="settings-msg" class="text-xs text-emerald-400"></span>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Score Breakdown Modal -->
+  <div id="breakdown-modal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4" onclick="if(event.target===this)this.classList.add('hidden')">
+    <div class="bg-card border border-border rounded-xl max-w-md w-full p-5 space-y-3 text-xs">
+      <div class="flex items-center justify-between">
+        <h3 id="bm-title" class="text-sm font-semibold text-white"></h3>
+        <button onclick="document.getElementById('breakdown-modal').classList.add('hidden')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div id="bm-body" class="space-y-2"></div>
+    </div>
+  </div>
+
+<script>
+const state = {
+  page: 1,
+  pages: 1,
+  sort_by: 'prune_score',
+  sort_dir: 'desc',
+  selected: new Map(), // uid -> size_gb
+  itemsByUid: new Map(),
+  presets: {},
+  weights: { watch: 35, obscurity: 25, rating: 20, age: 10, size: 10 },
+  ms: {
+    res:   { label: 'Quality', mode: 'exclude', options: [{v:'2160',l:'4K (2160p)'},{v:'1080',l:'1080p'},{v:'720',l:'720p'},{v:'sd',l:'SD (<720p)'}], selected: new Set(), filter: '' },
+    genre: { label: 'Genres',  mode: 'exclude', options: [], selected: new Set(), filter: '' },
+    tag:   { label: 'Tags',    mode: 'exclude', options: [], selected: new Set(), filter: '' },
+  },
+};
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-ms]')) {
+    ['res','genre','tag'].forEach(k => document.getElementById('ms-pop-' + k)?.classList.add('hidden'));
+  }
+});
+
+function toggleMs(key) {
+  ['res','genre','tag'].forEach(k => {
+    const pop = document.getElementById('ms-pop-' + k);
+    if (k === key) pop.classList.toggle('hidden');
+    else pop.classList.add('hidden');
+  });
+  renderMsList(key, state.ms[key].filter);
+}
+
+function setMsMode(key, mode) {
+  state.ms[key].mode = mode;
+  const exBtn = document.getElementById(`ms-mode-${key}-exclude`);
+  const inBtn = document.getElementById(`ms-mode-${key}-include`);
+  if (mode === 'exclude') {
+    exBtn.className = 'px-2 py-0.5 rounded-md bg-amber-600/30 text-amber-200 font-medium';
+    inBtn.className = 'px-2 py-0.5 rounded-md text-slate-400';
+  } else {
+    inBtn.className = 'px-2 py-0.5 rounded-md bg-indigo-600/40 text-indigo-200 font-medium';
+    exBtn.className = 'px-2 py-0.5 rounded-md text-slate-400';
+  }
+  updateMsButton(key);
+  if (state.ms[key].selected.size > 0) loadMedia(1);
+}
+
+function toggleMsOpt(key, val, checked) {
+  if (checked) state.ms[key].selected.add(val);
+  else state.ms[key].selected.delete(val);
+  updateMsButton(key);
+  loadMedia(1);
+}
+
+function clearMs(key) {
+  state.ms[key].selected.clear();
+  updateMsButton(key);
+  renderMsList(key, state.ms[key].filter);
+  loadMedia(1);
+}
+
+function updateMsButton(key) {
+  const m = state.ms[key];
+  const btn = document.getElementById('ms-btn-' + key);
+  const n = m.selected.size;
+  if (n === 0) {
+    btn.className = 'bg-bg border border-border hover:border-slate-500 rounded-lg px-2.5 py-1.5 text-sm text-white flex items-center gap-1.5';
+    btn.innerHTML = `<span>${m.label}: Any</span><span class="text-slate-400 text-xs">▾</span>`;
+  } else if (m.mode === 'exclude') {
+    btn.className = 'bg-amber-500/15 border border-amber-500/40 rounded-lg px-2.5 py-1.5 text-sm text-amber-200 flex items-center gap-1.5';
+    btn.innerHTML = `<span>${m.label}: Exclude (${n})</span><span class="text-xs">▾</span>`;
+  } else {
+    btn.className = 'bg-indigo-500/20 border border-indigo-500/40 rounded-lg px-2.5 py-1.5 text-sm text-indigo-200 flex items-center gap-1.5';
+    btn.innerHTML = `<span>${m.label}: Include (${n})</span><span class="text-xs">▾</span>`;
+  }
+}
+
+function renderMsList(key, filterText = '') {
+  const m = state.ms[key];
+  m.filter = filterText;
+  const q = filterText.trim().toLowerCase();
+  const box = document.getElementById('ms-list-' + key);
+  const opts = m.options.filter(o => !q || o.l.toLowerCase().includes(q));
+  if (!opts.length) {
+    box.innerHTML = `<div class="text-slate-500 px-1 py-2 text-center">No options</div>`;
+    return;
+  }
+  box.innerHTML = opts.map(o => {
+    const chk = m.selected.has(o.v) ? 'checked' : '';
+    const vEsc = o.v.replace(/'/g, "\\'");
+    return `
+      <label class="flex items-center gap-2 px-1.5 py-1 rounded hover:bg-card2 cursor-pointer select-none">
+        <input type="checkbox" ${chk} onchange="toggleMsOpt('${key}','${vEsc}',this.checked)" class="accent-indigo-500" />
+        <span class="text-slate-200 truncate">${esc(o.l)}</span>
+      </label>
+    `;
+  }).join('');
+}
+
+let debounceTimer = null;
+function debouncedLoad() {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => loadMedia(1), 220);
+}
+
+function fmtSize(gb) {
+  if (gb >= 1024) return (gb / 1024).toFixed(2) + ' TB';
+  return gb.toFixed(1) + ' GB';
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function switchTab(tab) {
+  ['explore','queue','audit','settings'].forEach(t => {
+    document.getElementById('view-' + t).classList.toggle('hidden', t !== tab);
+    const btn = document.getElementById('tab-' + t);
+    btn.classList.toggle('tab-active', t === tab);
+    btn.classList.toggle('text-white', t === tab);
+    btn.classList.toggle('text-slate-400', t !== tab);
+  });
+  if (tab === 'queue') { loadQueue(); pollDeleteJob(); }
+  if (tab === 'audit') loadAudit();
+  if (tab === 'settings') loadSettings();
+}
+
+function currentFilters() {
+  const num = id => { const v = document.getElementById(id).value; return v === '' ? null : Number(v); };
+  const msVal = (key, mode) => state.ms[key].mode === mode ? Array.from(state.ms[key].selected).join(',') : '';
+  return {
+    media_type: document.getElementById('f-type').value,
+    search: document.getElementById('f-search').value.trim(),
+    min_size_gb: num('f-min-size'),
+    max_rating: num('f-max-rating'),
+    max_votes: num('f-max-votes'),
+    min_days_in_lib: num('f-min-days'),
+    max_year: num('f-max-year'),
+    watch_filter: document.getElementById('f-watch').value,
+    resolution: msVal('res', 'include'),
+    exclude_resolution: msVal('res', 'exclude'),
+    genre: msVal('genre', 'include'),
+    exclude_genre: msVal('genre', 'exclude'),
+    tag: msVal('tag', 'include'),
+    exclude_tag: msVal('tag', 'exclude'),
+    hide_protected: document.getElementById('f-hide-prot').checked,
+  };
+}
+
+async function loadStats() {
+  const r = await fetch('/api/stats');
+  const d = await r.json();
+  document.getElementById('kpi-total').textContent = `${d.total_tb.toFixed(2)} TB`;
+  document.getElementById('kpi-total-sub').textContent = `${d.movies_count.toLocaleString()} movies (${d.movies_tb.toFixed(1)} TB) · ${d.series_count.toLocaleString()} shows (${d.series_tb.toFixed(1)} TB)`;
+  document.getElementById('kpi-queue').textContent = fmtSize(d.queue_gb);
+  document.getElementById('kpi-queue-sub').textContent = `${d.queue_count} item${d.queue_count===1?'':'s'} staged`;
+  document.getElementById('badge-queue').textContent = d.queue_count;
+  document.getElementById('kpi-prot').textContent = `${d.protected_count} pinned`;
+  document.getElementById('kpi-prot-sub').textContent = d.watch_connected ? 'Watch history connected ✓' : 'Watch history not connected';
+  document.getElementById('watch-banner').classList.toggle('hidden', d.watch_connected || d.total_items === 0);
+
+  if (d.last_sync && d.last_sync.finished_at) {
+    const dt = new Date(d.last_sync.finished_at);
+    document.getElementById('sync-status').textContent = `Last sync: ${dt.toLocaleString()}`;
+  }
+
+  // Populate genre & tag multi-select options
+  state.ms.genre.options = (d.genres || []).map(g => ({ v: g, l: g }));
+  state.ms.tag.options = (d.tags || []).map(t => ({ v: t, l: t }));
+
+  state.presets = d.presets || {};
+  const pBox = document.getElementById('preset-buttons');
+  if (!pBox.children.length) {
+    Object.entries(state.presets).forEach(([k, p]) => {
+      const b = document.createElement('button');
+      b.className = 'px-2.5 py-1 rounded bg-card2 hover:bg-indigo-600/40 border border-border text-slate-200 text-xs';
+      b.textContent = p.label;
+      b.title = p.description;
+      b.onclick = () => applyPreset(k);
+      pBox.appendChild(b);
+    });
+  }
+}
+
+function applyPreset(key) {
+  const p = state.presets[key];
+  if (!p) return;
+  state.weights = { ...p.weights };
+  Object.entries(state.weights).forEach(([k, v]) => {
+    document.getElementById('w-' + k).value = v;
+    document.getElementById('wv-' + k).textContent = v;
+  });
+  loadMedia(1);
+}
+
+function onWeightChange() {
+  ['watch','obscurity','rating','age','size'].forEach(k => {
+    const v = Number(document.getElementById('w-' + k).value);
+    state.weights[k] = v;
+    document.getElementById('wv-' + k).textContent = v;
+  });
+  debouncedLoad();
+}
+
+function toggleWeights() {
+  document.getElementById('weights-drawer').classList.toggle('hidden');
+}
+
+function resetFilters() {
+  ['f-search','f-min-size','f-max-rating','f-max-votes','f-min-days','f-max-year'].forEach(id => document.getElementById(id).value = '');
+  ['f-type','f-watch'].forEach(id => document.getElementById(id).value = 'all');
+  ['res','genre','tag'].forEach(k => { state.ms[k].selected.clear(); updateMsButton(k); });
+  document.getElementById('f-hide-prot').checked = true;
+  loadMedia(1);
+}
+
+function setSort(col) {
+  if (state.sort_by === col) {
+    state.sort_dir = state.sort_dir === 'desc' ? 'asc' : 'desc';
+  } else {
+    state.sort_by = col;
+    state.sort_dir = col === 'title' ? 'asc' : 'desc';
+  }
+  loadMedia(1);
+}
+
+async function loadMedia(page = 1) {
+  state.page = Math.max(1, page);
+  const f = currentFilters();
+  const params = new URLSearchParams({
+    media_type: f.media_type,
+    search: f.search,
+    watch_filter: f.watch_filter,
+    resolution: f.resolution,
+    exclude_resolution: f.exclude_resolution,
+    genre: f.genre,
+    exclude_genre: f.exclude_genre,
+    tag: f.tag,
+    exclude_tag: f.exclude_tag,
+    hide_protected: f.hide_protected,
+    sort_by: state.sort_by,
+    sort_dir: state.sort_dir,
+    page: state.page,
+    page_size: 50,
+    w_watch: state.weights.watch,
+    w_obscurity: state.weights.obscurity,
+    w_rating: state.weights.rating,
+    w_age: state.weights.age,
+    w_size: state.weights.size,
+  });
+  if (f.min_size_gb !== null) params.set('min_size_gb', f.min_size_gb);
+  if (f.max_rating !== null) params.set('max_rating', f.max_rating);
+  if (f.max_votes !== null) params.set('max_votes', f.max_votes);
+  if (f.min_days_in_lib !== null) params.set('min_days_in_lib', f.min_days_in_lib);
+  if (f.max_year !== null) params.set('max_year', f.max_year);
+
+  const r = await fetch('/api/media?' + params.toString());
+  const d = await r.json();
+  state.pages = d.pages;
+  state.itemsByUid.clear();
+  d.items.forEach(it => state.itemsByUid.set(it.uid, it));
+
+  document.getElementById('kpi-filtered').textContent = fmtSize(d.total_gb);
+  document.getElementById('kpi-filtered-sub').textContent = `${d.total_count.toLocaleString()} matching titles`;
+  document.getElementById('page-info').textContent = `Page ${d.page} of ${d.pages} (${d.total_count.toLocaleString()} items)`;
+  document.getElementById('btn-prev').disabled = d.page <= 1;
+  document.getElementById('btn-next').disabled = d.page >= d.pages;
+
+  const tbody = document.getElementById('media-tbody');
+  if (!d.items.length) {
+    tbody.innerHTML = `<tr><td colspan="10" class="p-8 text-center text-slate-400">No items match these filters (or click <b>Sync Library</b> to load your library).</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = d.items.map(it => {
+    const scoreCls = it.prune_score >= 70 ? 'score-high' : it.prune_score >= 45 ? 'score-med' : 'score-low';
+    const rating = it.imdb_rating || it.tmdb_rating;
+    const votes = it.imdb_votes || it.tmdb_votes || 0;
+    const ageStr = it.days_in_library != null ? (it.days_in_library >= 365 ? (it.days_in_library/365).toFixed(1) + 'y' : it.days_in_library + 'd') : '—';
+    const playStr = d.watch_connected ? (it.play_count > 0 ? `${it.play_count} (${it.days_since_watched ?? '?'}d ago)` : '0') : '—';
+    const typeBadge = it.media_type === 'movie'
+      ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[10px]">MOV</span>'
+      : '<span class="px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 text-[10px]">TV</span>';
+    const subMeta = it.media_type === 'series'
+      ? `${it.season_count || 0}S · ${it.episode_file_count || 0} eps · ${it.series_status || ''}`
+      : (it.genres.slice(0, 3).join(', '));
+    const qual = it.media_type === 'movie' ? (it.quality || (it.resolution ? it.resolution + 'p' : '—')) : (it.series_type || 'standard');
+    const checked = state.selected.has(it.uid) ? 'checked' : '';
+    return `
+      <tr class="hover:bg-card2/50 ${it.queued ? 'bg-indigo-950/25' : ''}">
+        <td class="p-3"><input type="checkbox" ${checked} onchange="toggleRow('${it.uid}', ${it.size_gb}, this.checked)" class="accent-indigo-500" /></td>
+        <td class="p-3">
+          <div class="flex items-center gap-2">
+            ${typeBadge}
+            <div>
+              <div class="font-medium text-white">${esc(it.title)} <span class="text-slate-400 font-normal">(${it.year || '?'})</span></div>
+              <div class="text-[11px] text-slate-400">${esc(subMeta)}${it.tags.length ? ' · <span class="text-indigo-300">' + esc(it.tags.join(', ')) + '</span>' : ''}</div>
+            </div>
+          </div>
+        </td>
+        <td class="p-3 text-right whitespace-nowrap font-mono text-slate-200">
+          ${fmtSize(it.size_gb)}
+          ${it.gb_per_hour ? `<div class="text-[10px] text-slate-500">${it.gb_per_hour} GB/h</div>` : ''}
+        </td>
+        <td class="p-3 text-slate-300 whitespace-nowrap">${esc(qual)}</td>
+        <td class="p-3 text-right font-mono">${rating ? rating.toFixed(1) : '—'}</td>
+        <td class="p-3 text-right font-mono text-slate-300">${votes ? votes.toLocaleString() : '—'}</td>
+        <td class="p-3 text-right text-slate-300">${ageStr}</td>
+        <td class="p-3 text-right text-slate-300">${playStr}</td>
+        <td class="p-3 text-right">
+          <button onclick="showBreakdown('${it.uid}')" class="px-2 py-0.5 rounded-full font-semibold ${scoreCls}" title="Click for score breakdown">${it.prune_score}</button>
+        </td>
+        <td class="p-3 text-right whitespace-nowrap space-x-1">
+          <button onclick="toggleProtect('${it.uid}', ${!it.protected})" class="px-2 py-1 rounded ${it.protected ? 'bg-emerald-600/30 text-emerald-300' : 'bg-card2 text-slate-400 hover:text-white'}" title="${it.protected ? 'Unpin' : 'Pin / Protect'}">🔒</button>
+          <button onclick="toggleQueueItem('${it.uid}', ${!it.queued})" class="px-2.5 py-1 rounded ${it.queued ? 'bg-indigo-600 text-white' : 'bg-card2 hover:bg-indigo-600/40 text-slate-200'}">${it.queued ? 'Staged ✓' : '+ Stage'}</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function showBreakdown(uid) {
+  const it = state.itemsByUid.get(uid);
+  if (!it) return;
+  document.getElementById('bm-title').textContent = `${it.title} (${it.year || '?'}) — Score ${it.prune_score}/100`;
+  const bd = it.score_breakdown || {};
+  document.getElementById('bm-body').innerHTML = Object.entries(bd).map(([k, v]) => `
+    <div class="space-y-1">
+      <div class="flex justify-between">
+        <span class="capitalize text-slate-300">${k} <span class="text-slate-500">(weight ${v.weight})</span></span>
+        <span class="text-white font-mono">${v.score}/100 · ${esc(v.label)}</span>
+      </div>
+      <div class="h-1.5 rounded bg-bg overflow-hidden">
+        <div class="h-full bg-indigo-500" style="width:${v.score}%"></div>
+      </div>
+    </div>
+  `).join('');
+  document.getElementById('breakdown-modal').classList.remove('hidden');
+}
+
+function toggleRow(uid, gb, checked) {
+  if (checked) state.selected.set(uid, gb);
+  else state.selected.delete(uid);
+  updateBulkBar();
+}
+
+function toggleSelectAll(checked) {
+  state.itemsByUid.forEach((it, uid) => {
+    if (checked) state.selected.set(uid, it.size_gb);
+    else state.selected.delete(uid);
+  });
+  updateBulkBar();
+  loadMedia(state.page);
+}
+
+function clearSelection() {
+  state.selected.clear();
+  document.getElementById('chk-all').checked = false;
+  updateBulkBar();
+  loadMedia(state.page);
+}
+
+function updateBulkBar() {
+  const cnt = state.selected.size;
+  let gb = 0;
+  state.selected.forEach(v => gb += v);
+  document.getElementById('bulk-count').textContent = cnt;
+  document.getElementById('bulk-gb').textContent = gb.toFixed(1);
+  document.getElementById('bulk-bar').classList.toggle('hidden', cnt === 0);
+}
+
+async function stageSelected() {
+  const uids = Array.from(state.selected.keys());
+  if (!uids.length) return;
+  await fetch('/api/queue/add', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ uids, note: 'Manual selection' }) });
+  state.selected.clear();
+  updateBulkBar();
+  await Promise.all([loadStats(), loadMedia(state.page)]);
+}
+
+async function toggleQueueItem(uid, add) {
+  await fetch(add ? '/api/queue/add' : '/api/queue/remove', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ uids: [uid], note: 'Manual' }),
+  });
+  await Promise.all([loadStats(), loadMedia(state.page)]);
+}
+
+async function toggleProtect(uid, protect) {
+  await fetch('/api/protect', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ uid, protect }),
+  });
+  await Promise.all([loadStats(), loadMedia(state.page)]);
+}
+
+async function runGoalPlan(stageNow) {
+  const target_gb = Number(document.getElementById('plan-gb').value || 0);
+  const strategy = document.getElementById('plan-strategy').value;
+  const r = await fetch('/api/plan', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ target_gb, strategy, stage_immediately: stageNow, filters: currentFilters(), weights: state.weights }),
+  });
+  const d = await r.json();
+  document.getElementById('plan-result').innerHTML =
+    `<span class="text-white font-semibold">${d.count} titles</span> (${d.movies_count} movies, ${d.series_count} shows) = <span class="text-indigo-300 font-semibold">${fmtSize(d.selected_gb)}</span>` +
+    (d.target_met ? '' : ' <span class="text-amber-400">(max available under current filters)</span>') +
+    (stageNow ? ' — <span class="text-emerald-400">Staged to Queue ✓</span>' : '');
+  if (stageNow) {
+    await Promise.all([loadStats(), loadMedia(state.page)]);
+  }
+}
+
+async function loadQueue() {
+  const r = await fetch('/api/queue');
+  const d = await r.json();
+  document.getElementById('queue-summary').textContent = `${d.count} items staged · ${fmtSize(d.total_gb)} total to reclaim`;
+  const tbody = document.getElementById('queue-tbody');
+  if (!d.items.length) {
+    tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-400">Staging queue is empty. Use Explore & Triage or the Goal Planner to add items.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = d.items.map(it => `
+    <tr class="hover:bg-card2/50">
+      <td class="p-3 font-medium text-white">${esc(it.title)} <span class="text-slate-400">(${it.year || '?'})</span></td>
+      <td class="p-3 text-right font-mono">${fmtSize(it.size_gb)}</td>
+      <td class="p-3 text-slate-300">${esc(it.quality || it.media_type)}</td>
+      <td class="p-3 text-right font-mono">${it.imdb_rating ? it.imdb_rating.toFixed(1) : '—'} / ${(it.imdb_votes || 0).toLocaleString()}</td>
+      <td class="p-3 text-right">${it.play_count || 0}</td>
+      <td class="p-3 text-slate-400">${esc(it.queue_note || '')}</td>
+      <td class="p-3 text-right"><button onclick="removeFromQueue('${it.uid}')" class="px-2 py-1 rounded bg-card2 hover:bg-red-900/40 text-slate-300">✕</button></td>
+    </tr>
+  `).join('');
+}
+
+async function removeFromQueue(uid) {
+  await fetch('/api/queue/remove', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ uids: [uid] }) });
+  await Promise.all([loadStats(), loadQueue()]);
+}
+
+async function clearQueue() {
+  await fetch('/api/queue/clear', { method: 'POST' });
+  await Promise.all([loadStats(), loadQueue()]);
+}
+
+function syncExecBtnLabel() {
+  const dry = document.getElementById('q-dry-run').checked;
+  const btn = document.getElementById('btn-exec');
+  if (dry) {
+    btn.textContent = 'Run Dry Run';
+    btn.className = 'px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium';
+  } else {
+    btn.textContent = 'Execute Live Delete';
+    btn.className = 'px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-medium';
+  }
+}
+
+let jobPollTimer = null;
+
+function renderJobProgress(job) {
+  const box = document.getElementById('exec-output');
+  const btn = document.getElementById('btn-exec');
+  if (!job || job.status === 'idle') return;
+
+  box.classList.remove('hidden');
+  const total = Math.max(1, job.total || 1);
+  const pct = job.status === 'done' ? 100 : Math.min(99, Math.round(((job.processed || 0) / total) * 100));
+  const isRunning = job.status === 'running' || job.status === 'syncing';
+  btn.disabled = isRunning;
+  if (job.status === 'running') btn.textContent = `Deleting (${job.processed}/${job.total})...`;
+  else if (job.status === 'syncing') btn.textContent = 'Re-syncing library...';
+  else syncExecBtnLabel();
+
+  const statusColor = job.status === 'done' ? 'text-emerald-400' : job.status === 'error' ? 'text-red-400' : 'text-amber-300';
+  const barColor = job.status === 'done' ? 'bg-emerald-500' : job.status === 'error' ? 'bg-red-500' : 'bg-indigo-500';
+  const headline =
+    job.status === 'running' ? `DELETING IN PROGRESS — ${job.processed.toLocaleString()} / ${job.total.toLocaleString()} (${pct}%)` :
+    job.status === 'syncing' ? `DELETION FINISHED — RE-SYNCING LIBRARY...` :
+    job.status === 'done' ? `LIVE DELETION COMPLETE — ${job.deleted_count.toLocaleString()} deleted (${fmtSize(job.freed_gb)})` +
+      (job.errors_count ? `, ${job.errors_count} errors` : '') +
+      (job.sync ? ` · Library re-synced (${job.sync.movies_count.toLocaleString()} movies, ${job.sync.series_count.toLocaleString()} shows)` : '') :
+    `DELETION ERROR: ${esc(job.error || 'Unknown error')}`;
+
+  box.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="font-semibold ${statusColor}">${headline}</div>
+      <div class="text-slate-400 font-mono">Freed: <span class="text-white">${fmtSize(job.freed_gb || 0)}</span> · Errors: <span class="${job.errors_count ? 'text-red-400' : 'text-slate-300'}">${job.errors_count || 0}</span></div>
+    </div>
+    <div class="w-full h-2.5 rounded-full bg-bg overflow-hidden border border-border">
+      <div class="h-full ${barColor} transition-all duration-300" style="width:${pct}%"></div>
+    </div>
+    ${isRunning ? `<div class="text-[11px] text-slate-300 truncate">Current: <span class="text-white font-medium">${esc(job.current_title || '')}</span></div>` : ''}
+    <div class="max-h-48 overflow-y-auto font-mono text-[11px] text-slate-300 space-y-1 pt-1">
+      ${(job.recent || []).map(x => `<div><span class="${x.status==='deleted'?'text-emerald-400':x.status==='error'?'text-red-400':'text-slate-400'}">[${x.status}]</span> ${esc(x.title)} (${x.size_gb} GB) — ${esc(x.detail)}</div>`).join('')}
+    </div>
+  `;
+}
+
+async function pollDeleteJob() {
+  try {
+    const r = await fetch('/api/queue/job');
+    const job = await r.json();
+    if (!job || job.status === 'idle') return;
+    renderJobProgress(job);
+    if (job.status === 'running' || job.status === 'syncing') {
+      clearTimeout(jobPollTimer);
+      jobPollTimer = setTimeout(pollDeleteJob, 600);
+    } else {
+      clearTimeout(jobPollTimer);
+      jobPollTimer = null;
+      await Promise.all([loadStats(), loadQueue(), loadMedia(1)]);
+    }
+  } catch (e) {
+    clearTimeout(jobPollTimer);
+    jobPollTimer = setTimeout(pollDeleteJob, 1500);
+  }
+}
+
+async function executeQueue() {
+  const dry_run = document.getElementById('q-dry-run').checked;
+  const delete_files = document.getElementById('q-delete-files').checked;
+  const add_exclusion = document.getElementById('q-exclusion').checked;
+  let confirm_text = '';
+  if (!dry_run) {
+    confirm_text = prompt('LIVE DELETION WARNING: This will permanently delete staged items via Radarr/Sonarr.\n\nType DELETE to confirm:') || '';
+    if (confirm_text.trim() !== 'DELETE') return;
+  }
+  const btn = document.getElementById('btn-exec');
+  const box = document.getElementById('exec-output');
+  btn.disabled = true;
+  btn.textContent = dry_run ? 'Running Dry Run...' : 'Starting delete...';
+  box.classList.remove('hidden');
+  box.innerHTML = `<div class="text-slate-300">${dry_run ? 'Generating dry-run preview...' : 'Starting background deletion job...'}</div>`;
+  try {
+    const r = await fetch('/api/queue/execute', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ delete_files, add_exclusion, dry_run, confirm_text }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      box.innerHTML = `<div class="text-red-400 font-semibold">Error: ${esc(d.detail || d.message || 'Execution failed')}</div>`;
+      btn.disabled = false;
+      syncExecBtnLabel();
+      return;
+    }
+    if (d.async && d.job) {
+      renderJobProgress(d.job);
+      pollDeleteJob();
+      return;
+    }
+    const truncNote = d.truncated ? ` <span class="text-slate-400 font-normal">(showing first ${(d.results||[]).length} of ${d.count.toLocaleString()} — full list logged in Audit Log)</span>` : '';
+    box.innerHTML = `
+      <div class="font-semibold text-emerald-400">
+        DRY RUN COMPLETE — ${d.count.toLocaleString()} items (${fmtSize(d.freed_gb)})${truncNote}
+      </div>
+      <div class="max-h-56 overflow-y-auto font-mono text-[11px] text-slate-300 space-y-1">
+        ${(d.results || []).map(x => `<div>[${x.status}] ${esc(x.title)} (${x.size_gb} GB) — ${esc(x.detail)}</div>`).join('')}
+      </div>
+    `;
+    btn.disabled = false;
+    syncExecBtnLabel();
+    await Promise.all([loadStats(), loadQueue()]);
+  } catch (e) {
+    box.innerHTML = `<div class="text-red-400 font-semibold">Request failed: ${esc(e.message)}</div>`;
+    btn.disabled = false;
+    syncExecBtnLabel();
+  }
+}
+
+async function loadAudit() {
+  const r = await fetch('/api/audit');
+  const d = await r.json();
+  const tbody = document.getElementById('audit-tbody');
+  if (!d.items.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="p-8 text-center text-slate-400">No audit entries yet.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = d.items.map(x => `
+    <tr>
+      <td class="p-3 text-slate-400 whitespace-nowrap">${esc(x.created_at.replace('T',' ').slice(0,19))}</td>
+      <td class="p-3"><span class="px-2 py-0.5 rounded ${x.action==='deleted'?'bg-red-500/20 text-red-300':x.action==='dry_run'?'bg-emerald-500/20 text-emerald-300':'bg-amber-500/20 text-amber-300'}">${esc(x.action)}</span></td>
+      <td class="p-3 text-white font-medium">${esc(x.title)} (${x.year || '?'})</td>
+      <td class="p-3 text-right font-mono">${fmtSize(x.size_gb)}</td>
+      <td class="p-3 font-mono text-slate-400">${esc(x.imdb_id || '')} ${x.tmdb_id ? 'tmdb:' + x.tmdb_id : ''}</td>
+      <td class="p-3 text-slate-400">${esc(x.detail || '')}</td>
+    </tr>
+  `).join('');
+}
+
+async function loadSettings() {
+  const r = await fetch('/api/settings');
+  const d = await r.json();
+  document.getElementById('s-radarr-url').value = d.radarr_url || '';
+  document.getElementById('s-sonarr-url').value = d.sonarr_url || '';
+  document.getElementById('s-tautulli-url').value = d.tautulli_url || '';
+  document.getElementById('s-plex-url').value = d.plex_url || '';
+  document.getElementById('st-radarr').textContent = d.radarr_configured ? 'Configured ✓' : 'Not configured';
+  document.getElementById('st-sonarr').textContent = d.sonarr_configured ? 'Configured ✓' : 'Not configured';
+  document.getElementById('st-tautulli').textContent = d.tautulli_configured ? 'Configured ✓' : 'Not configured';
+  document.getElementById('st-plex').textContent = d.plex_configured ? 'Configured ✓' : 'Not configured';
+}
+
+async function saveSettings() {
+  const payload = {
+    radarr_url: document.getElementById('s-radarr-url').value.trim(),
+    radarr_api_key: document.getElementById('s-radarr-key').value.trim(),
+    sonarr_url: document.getElementById('s-sonarr-url').value.trim(),
+    sonarr_api_key: document.getElementById('s-sonarr-key').value.trim(),
+    tautulli_url: document.getElementById('s-tautulli-url').value.trim(),
+    tautulli_api_key: document.getElementById('s-tautulli-key').value.trim(),
+    plex_url: document.getElementById('s-plex-url').value.trim(),
+    plex_token: document.getElementById('s-plex-key').value.trim(),
+  };
+  await fetch('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+  document.getElementById('settings-msg').textContent = 'Saved ✓';
+  setTimeout(() => document.getElementById('settings-msg').textContent = '', 3000);
+  loadSettings();
+}
+
+async function testSvc(service) {
+  const url = document.getElementById(`s-${service}-url`).value.trim();
+  const key = document.getElementById(`s-${service}-key`).value.trim();
+  const el = document.getElementById(`st-${service}`);
+  el.textContent = 'Testing...';
+  const r = await fetch('/api/settings/test', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ service, url: url || null, key: key || null }),
+  });
+  const d = await r.json();
+  el.textContent = d.ok ? `✓ ${d.message}` : `✕ ${d.message}`;
+  el.className = d.ok ? 'text-emerald-400' : 'text-red-400';
+}
+
+async function triggerSync() {
+  const btn = document.getElementById('btn-sync');
+  const sp = document.getElementById('sync-spinner');
+  btn.disabled = true;
+  sp.classList.remove('hidden');
+  try {
+    const r = await fetch('/api/sync', { method: 'POST' });
+    const d = await r.json();
+    document.getElementById('sync-status').textContent = `Synced ${d.movies_count} movies, ${d.series_count} shows`;
+    await Promise.all([loadStats(), loadMedia(1)]);
+  } finally {
+    btn.disabled = false;
+    sp.classList.add('hidden');
+  }
+}
+
+(async function init() {
+  await loadStats();
+  await loadMedia(1);
+})();
+</script>
+</body>
+</html>
