@@ -2,6 +2,8 @@
 
 **Self-hosted `*arr` stack media triage & safe cleanup dashboard for Radarr, Sonarr, Plex, and Tautulli.**
 
+> **Disclosure:** This application was **AI-generated** (vibe-coded with AI assistance for personal homelab use). It is shared publicly in case others find it useful — please review the code and test with **Dry Run** (enabled by default) before running live deletions against your own library.
+
 Unhoardarr helps you reclaim storage space on large media servers without blindly nuking content. It scans your Radarr and Sonarr libraries, enriches every title with Plex/Tautulli watch history, scores each movie and show on how safe it is to delete, and lets you filter, plan an exact GB target to free, and safely delete via the Radarr/Sonarr APIs.
 
 ---
